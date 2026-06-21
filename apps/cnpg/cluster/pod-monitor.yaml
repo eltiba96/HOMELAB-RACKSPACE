@@ -1,0 +1,14 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cnpg-monitor
+  namespace: postgres # Namespace where the CNPG cluster runs
+  labels:
+    release: monitoring # Must match the kube-prometheus-stack release label
+spec:
+  selector:
+    matchLabels:
+      "cnpg.io/cluster": "postgres" # Replace 'postgres' with your CNPG cluster name if different
+  podMetricsEndpoints:
+  - port: metrics
+    interval: 30s

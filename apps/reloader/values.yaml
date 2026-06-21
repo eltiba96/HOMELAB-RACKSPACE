@@ -1,0 +1,4 @@
+# apps/reloader/values.yaml
+
+reloader:
+  watchGlobally: true

@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # 1. OFFICIAL HELM CHART
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.14.5 # stable version
+      helm:
+        parameters:
+          - name: installCRDs
+            value: "true" # required to install cert-manager CRDs
+        valueFiles:
+          - $values/apps/cert-manager/values.yaml
+
+    # 2. VALUES REPO (reference 'values')
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      ref: values
+
+    # 3. MANIFESTS REPO (ClusterIssuer and extra resources)
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      path: apps/cert-manager
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # recommended to avoid issues with large CRDs

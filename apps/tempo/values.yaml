@@ -1,0 +1,25 @@
+tempo:
+  storage:
+    trace:
+      backend: local
+      local:
+        path: /var/tempo/traces
+  retention: 48h
+
+
+  persistence:
+    enabled: true
+    storageClassName: sata
+    size: 5Gi
+
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    labels:
+      release: monitoring
+
+metricsGenerator:
+  enabled: true
+  remoteWriteUrl: "http://prometheus-operated.monitoring.svc.cluster.local:9090/api/v1/write"
+
+reportingEnabled: false

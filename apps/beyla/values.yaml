@@ -1,0 +1,21 @@
+config:
+  data:
+    attributes:
+      kubernetes:
+        enable: true
+    # Using port 4318 (HTTP) for Beyla — more stable than gRPC with OTLP
+    otel_metrics_export:
+      endpoint: "http://opentelemetry-opentelemetry-collector.opentelemetry.svc.cluster.local:4318"
+    otel_traces_export:
+      endpoint: "http://opentelemetry-opentelemetry-collector.opentelemetry.svc.cluster.local:4318"
+    log_level: "INFO"
+
+# CORRECT ENV STRUCTURE:
+
+
+# PERMISSIONS
+securityContext:
+  privileged: true
+  runAsUser: 0
+
+hostPID: true

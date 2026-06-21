@@ -1,0 +1,57 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-restore
+  namespace: postgres
+spec:
+  instances: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
+  storage:
+    size: 5Gi
+    storageClass: sata
+
+  superuserSecret:
+    name: postgres-superuser-secret
+
+  postgresql:
+    pg_hba:
+      - host all all all scram-sha-256
+
+  managed:
+    roles:
+      - name: pgadmin
+        superuser: true
+        login: true
+
+  bootstrap:
+    recovery:
+      source: postgres-backup
+      recoveryTarget:
+        # Enter the recovery target date and time in RFC3339 format
+        # Example: "2025-04-28T14:30:00+02:00"
+        targetTime: "2026-05-03 12:30:00+00"
+
+  externalClusters:
+    - name: postgres-backup
+      barmanObjectStore:
+        destinationPath: "s3://postgres-rackspace/postgres"
+        serverName: "postgres"
+        endpointURL: "https://s3.eu-central-003.backblazeb2.com"
+        s3Credentials:
+          accessKeyId:
+            name: postgres-backup-credentials
+            key: ACCESS_KEY_ID
+          secretAccessKey:
+            name: postgres-backup-credentials
+            key: ACCESS_SECRET_KEY
+        wal:
+          compression: gzip
+        data:
+          compression: gzip

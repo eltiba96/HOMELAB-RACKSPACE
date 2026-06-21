@@ -1,0 +1,17 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: n8n-tls
+  namespace: n8n
+spec:
+  secretName: n8n-tls-secret
+  # Short duration for didactic purposes (cert renews every ~15m).
+  # For production use: duration: 72h / renewBefore: 24h
+  duration: 1h15m
+  renewBefore: 1h
+  commonName: n8n.n8n.svc.cluster.local
+  issuerRef:
+    name: vault-issuer
+    kind: ClusterIssuer
+  dnsNames:
+    - n8n.n8n.svc.cluster.local

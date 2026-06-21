@@ -1,0 +1,107 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: backup-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: backup.rules
+      rules:
+
+        # Vault Raft backup CronJob has not completed successfully in the last 26h
+        - alert: VaultBackupNotRun
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{cronjob="vault-raft-backup", namespace="vault"} > 93600)
+            or absent(kube_cronjob_status_last_successful_time{cronjob="vault-raft-backup", namespace="vault"})
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Vault backup has not run in over 26 hours"
+            description: "The vault-raft-backup CronJob has not completed successfully. Check logs: kubectl logs -n vault job/$(kubectl get jobs -n vault -l app=vault-raft-backup --sort-by=.metadata.creationTimestamp -o name | tail -1)"
+
+        # CNPG logical pg_dump CronJob has not completed successfully in the last 26h
+        - alert: CNPGDumpNotRun
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{cronjob="postgres-manual-db-dump", namespace="postgres"} > 93600)
+            or absent(kube_cronjob_status_last_successful_time{cronjob="postgres-manual-db-dump", namespace="postgres"})
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "CNPG logical dump has not run in over 26 hours"
+            description: "The postgres-manual-db-dump CronJob has not completed successfully. Check logs: kubectl logs -n postgres job/$(kubectl get jobs -n postgres --sort-by=.metadata.creationTimestamp -o name | tail -1)"
+
+        # CNPG WAL backup (ScheduledBackup) job failed
+        - alert: CNPGWALBackupFailed
+          expr: |
+            kube_job_status_failed{namespace="postgres", job_name=~"postgres-daily-backup-.*"} > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "CNPG WAL backup job failed"
+            description: "A CNPG ScheduledBackup job has failed in the postgres namespace. Check with: kubectl get backups -n postgres"
+
+        # --- Success confirmations (severity: info) ---
+        # $value = job duration in seconds → formatted as humanizeDuration in the description
+        # Alert fires for ~2h after a successful run, then resolves silently (send_resolved: false)
+
+        - alert: VaultBackupOK
+          expr: |
+            max(
+              (
+                kube_job_status_completion_time{job_name=~"vault-raft-backup-.*", namespace="vault"}
+                - on(job_name) kube_job_status_start_time{job_name=~"vault-raft-backup-.*", namespace="vault"}
+              )
+              and on(job_name)
+              (kube_job_status_succeeded{job_name=~"vault-raft-backup-.*", namespace="vault"} > 0)
+              and on(job_name)
+              (kube_job_status_completion_time{job_name=~"vault-raft-backup-.*", namespace="vault"} > (time() - 7200))
+            )
+          for: 0m
+          labels:
+            severity: info
+          annotations:
+            summary: "Vault backup completed"
+            description: "Duration: {{ $value | humanizeDuration }}. Vault Raft snapshot uploaded to Backblaze B2."
+
+        - alert: CNPGDumpOK
+          expr: |
+            max(
+              (
+                kube_job_status_completion_time{job_name=~"postgres-manual-db-dump-.*", namespace="postgres"}
+                - on(job_name) kube_job_status_start_time{job_name=~"postgres-manual-db-dump-.*", namespace="postgres"}
+              )
+              and on(job_name)
+              (kube_job_status_succeeded{job_name=~"postgres-manual-db-dump-.*", namespace="postgres"} > 0)
+              and on(job_name)
+              (kube_job_status_completion_time{job_name=~"postgres-manual-db-dump-.*", namespace="postgres"} > (time() - 7200))
+            )
+          for: 0m
+          labels:
+            severity: info
+          annotations:
+            summary: "CNPG pg_dump completed"
+            description: "Duration: {{ $value | humanizeDuration }}. PostgreSQL logical dump uploaded to Backblaze B2."
+
+        - alert: CNPGWALBackupOK
+          expr: |
+            max(
+              (
+                kube_job_status_completion_time{job_name=~"postgres-daily-backup-.*", namespace="postgres"}
+                - on(job_name) kube_job_status_start_time{job_name=~"postgres-daily-backup-.*", namespace="postgres"}
+              )
+              and on(job_name)
+              (kube_job_status_succeeded{job_name=~"postgres-daily-backup-.*", namespace="postgres"} > 0)
+              and on(job_name)
+              (kube_job_status_completion_time{job_name=~"postgres-daily-backup-.*", namespace="postgres"} > (time() - 7200))
+            )
+          for: 0m
+          labels:
+            severity: info
+          annotations:
+            summary: "CNPG WAL backup completed"
+            description: "Duration: {{ $value | humanizeDuration }}. CNPG WAL backup uploaded to Backblaze B2."

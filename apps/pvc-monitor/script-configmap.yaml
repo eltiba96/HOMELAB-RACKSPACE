@@ -1,0 +1,69 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pvc-monitor-script
+  namespace: monitoring
+data:
+  collect.sh: |
+    #!/bin/sh
+
+    PUSHGATEWAY_URL="${PUSHGATEWAY_URL:-http://pushgateway.monitoring.svc.cluster.local:9091}"
+
+    echo "=== PVC Monitor started ==="
+
+    # Get all running pods with PVCs and their mount paths across all namespaces
+    kubectl get pods --all-namespaces -o json > /tmp/pods.json || { echo "ERROR: kubectl get pods failed"; exit 1; }
+
+    # Extract: namespace, pod, pvc name, mount path
+    # Handles multiple containers and multiple PVCs per pod
+    jq -r '
+      .items[] |
+      select(.status.phase == "Running") |
+      . as $pod |
+      (.spec.volumes // [])[] |
+      select(.persistentVolumeClaim != null) |
+      . as $vol |
+      (($pod.spec.containers // [])[] |
+        (.volumeMounts // [])[] |
+        select(.name == $vol.name) |
+        .mountPath) as $mountPath |
+      [$pod.metadata.namespace, $pod.metadata.name, $vol.persistentVolumeClaim.claimName, $mountPath] |
+      @tsv
+    ' /tmp/pods.json > /tmp/pvc_mounts.tsv
+
+    if [ ! -s /tmp/pvc_mounts.tsv ]; then
+      echo "No PVC mounts found."
+      exit 0
+    fi
+
+    while IFS=$(printf '\t') read -r namespace pod pvc mountpath; do
+      echo "--- $namespace/$pvc (pod: $pod, mount: $mountpath)"
+
+      # Run df -B1 inside the pod to get sizes in bytes
+      DF_LINE=$(kubectl exec -n "$namespace" "$pod" -- df -B1 "$mountpath" 2>/dev/null | tail -1)
+
+      if [ -z "$DF_LINE" ]; then
+        echo "    SKIP: could not exec into pod"
+        continue
+      fi
+
+      SIZE=$(echo "$DF_LINE"      | awk '{print $2}')
+      USED=$(echo "$DF_LINE"      | awk '{print $3}')
+      AVAILABLE=$(echo "$DF_LINE" | awk '{print $4}')
+
+      echo "    size=${SIZE} used=${USED} available=${AVAILABLE}"
+
+      # Push metrics to Pushgateway
+      # Each PVC gets its own grouping key (namespace + pvc name)
+      printf "# HELP pvc_size_bytes Total capacity of the PVC in bytes\n# TYPE pvc_size_bytes gauge\npvc_size_bytes{namespace=\"%s\",pvc=\"%s\",pod=\"%s\"} %s\n# HELP pvc_used_bytes Bytes used on the PVC\n# TYPE pvc_used_bytes gauge\npvc_used_bytes{namespace=\"%s\",pvc=\"%s\",pod=\"%s\"} %s\n# HELP pvc_available_bytes Bytes available on the PVC\n# TYPE pvc_available_bytes gauge\npvc_available_bytes{namespace=\"%s\",pvc=\"%s\",pod=\"%s\"} %s\n" \
+        "$namespace" "$pvc" "$pod" "$SIZE" \
+        "$namespace" "$pvc" "$pod" "$USED" \
+        "$namespace" "$pvc" "$pod" "$AVAILABLE" \
+        | curl -s --data-binary @- \
+          "${PUSHGATEWAY_URL}/metrics/job/pvc_monitor/namespace/${namespace}/pvc/${pvc}" \
+        || echo "    WARNING: push failed for $namespace/$pvc, skipping"
+
+      echo "    pushed to Pushgateway"
+    done < /tmp/pvc_mounts.tsv
+
+    echo "=== Done ==="

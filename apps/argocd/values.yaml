@@ -1,0 +1,29 @@
+configs:
+  cm:
+    url: https://argocd.<YOUR-DOMAIN>
+    oidc.config: |
+      name: Keycloak
+      issuer: https://keycloak.<YOUR-DOMAIN>/realms/homelab
+
+      clientID: argocd
+      clientSecret: $oidc.keycloak.clientSecret
+      requestedScopes: ["openid", "profile", "email", "groups"]
+
+
+  params:
+    server.insecure: true
+
+  rbac:
+    policy.default: role:readonly
+    scopes: '[groups]'
+    policy.csv: |
+      g, admins, role:admin
+
+# CoreDNS on Rackspace (Kamaji-managed) cannot resolve public Cloudflare Tunnel domains.
+# global.hostAliases injects the Cloudflare anycast IPs into /etc/hosts of all ArgoCD pods,
+# bypassing CoreDNS for the OIDC discovery request to Keycloak.
+global:
+  hostAliases:
+    - ip: "104.21.7.167"
+      hostnames:
+        - "keycloak.<YOUR-DOMAIN>"

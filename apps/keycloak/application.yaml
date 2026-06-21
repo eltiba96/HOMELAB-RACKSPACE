@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # 1. OFFICIAL BITNAMI HELM CHART
+    - repoURL: https://charts.bitnami.com/bitnami
+      chart: keycloak
+      targetRevision: 24.4.9 # pinned version
+      helm:
+        valueFiles:
+          - $values/apps/keycloak/values.yaml
+
+    # 2. VALUES REPO (reference 'values')
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      ref: values
+
+    # 3. MANIFESTS REPO (ExternalSecrets and extra resources)
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      path: apps/keycloak
+      
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keycloak
+    
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,84 @@
+# apps/jenkins/values.yaml
+
+controller:
+  statefulSetAnnotations:
+    reloader.stakater.com/auto: "true"
+
+  image:
+    tag: "2.555.2"
+
+  admin:
+    existingSecret: "jenkins-admin-secret"
+    userKey: "username"
+    passwordKey: "password"
+  
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+
+  persistence:
+    enabled: true
+    storageClass: "sata"
+    size: "5Gi"
+
+  containerEnv:
+    - name: LANG
+      value: "en_US.UTF-8"
+    - name: LC_ALL
+      value: "en_US.UTF-8"
+
+  installPlugins:
+    - locale:latest
+
+  JCasC:
+    configScripts:
+      locale: |
+        unclassified:
+          locale:
+            ignoreAcceptLanguage: true
+            systemLocale: "en"
+
+  podSecurityContextOverride:
+    runAsUser: 1000
+    fsGroup: 1000
+
+  serviceType: ClusterIP
+  servicePort: 8443
+  targetPort: 8443
+
+  httpsKeyStore:
+    enable: true
+    # cert-manager stores the PKCS12 keystore in the TLS secret under key 'keystore.p12'
+    jenkinsHttpsJksSecretName: jenkins-tls-secret
+    jenkinsHttpsJksSecretKey: keystore.p12
+    jenkinsHttpsJksPasswordSecretName: jenkins-keystore-password
+    jenkinsHttpsJksPasswordSecretKey: password
+    # httpPort must be a valid port number for Kubernetes containerPort (no -1 allowed).
+    # HTTP is effectively unused since servicePort/targetPort point to 8443 (HTTPS).
+    httpPort: 8080
+    path: /var/jenkins_keystore
+    fileName: keystore.p12
+
+  livenessProbe:
+    httpGet:
+      scheme: HTTPS
+      path: /login
+      port: 8443
+    initialDelaySeconds: 120
+    periodSeconds: 15
+    timeoutSeconds: 10
+    failureThreshold: 5
+
+  readinessProbe:
+    httpGet:
+      scheme: HTTPS
+      path: /login
+      port: 8443
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3

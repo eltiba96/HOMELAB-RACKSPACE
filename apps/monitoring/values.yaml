@@ -1,0 +1,158 @@
+# apps/monitoring/values.yaml
+
+grafana:
+  enabled: true
+  admin:
+    existingSecret: "grafana-admin-secret"
+    userKey: admin-user
+    passwordKey: admin-password
+
+
+
+  persistence:
+    enabled: false # Using PostgreSQL backend — local disk persistence not needed
+
+  grafana.ini:
+    server:
+      root_url: https://grafana.<YOUR-DOMAIN>
+    
+    database:
+      type: postgres
+      host: postgres-rw.postgres.svc.cluster.local:5432
+      name: grafana
+      user: pgadmin
+      password: "${GRAFANA_DB_PASSWORD}" 
+
+    auth.generic_oauth:
+      enabled: true
+      name: Keycloak
+      allow_sign_up: true
+      client_id: grafana
+      client_secret: $__file{/etc/secrets/grafana-oauth/client_secret}
+      scopes: openid email profile groups
+      auth_url: https://keycloak.<YOUR-DOMAIN>/realms/homelab/protocol/openid-connect/auth
+      token_url: http://keycloak.keycloak.svc.cluster.local:80/realms/homelab/protocol/openid-connect/token
+      api_url: http://keycloak.keycloak.svc.cluster.local:80/realms/homelab/protocol/openid-connect/userinfo
+      role_attribute_path: "contains(groups[*], 'admins') && 'Admin' || contains(groups, 'admins') && 'Admin' || 'Viewer'"
+
+  extraSecretMounts:
+    - name: grafana-oauth
+      secretName: grafana-oauth-secret
+      mountPath: /etc/secrets/grafana-oauth
+      readOnly: true
+  
+  envValueFrom:
+    GRAFANA_DB_PASSWORD:
+      secretKeyRef:
+        name: postgres-superuser-secret
+        key: password
+
+# Expose PVC mount paths in node-exporter.
+# By default node-exporter excludes /var/lib/kubelet/pods/* where K8s mounts PVCs.
+# Removing that exclusion makes per-PVC filesystem metrics available.
+prometheus-node-exporter:
+  extraArgs:
+    - --collector.filesystem.mount-points-exclude=^/(dev|proc|run/credentials/.+|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($|/)
+
+# Prometheus requires local storage
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: "sata"
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+    enableRemoteWriteReceiver: true
+
+# Alertmanager requires local storage
+alertmanager:
+  enabled: true
+
+  templateFiles:
+    homelab.tmpl: |
+      {{- define "homelab.telegram.message" -}}
+      {{- if eq .Status "resolved" -}}
+      ✅ <b>RESOLVED: {{ .CommonAnnotations.summary }}</b>
+      {{- else -}}
+      {{- $sev := index .CommonLabels "severity" -}}
+      {{- if eq $sev "critical" }}🔴{{ else if eq $sev "warning" }}⚠️{{ else }}✅{{ end }} <b>{{ .CommonAnnotations.summary }}</b>
+      {{- end }}
+      {{ range .Alerts -}}
+      {{ with .Annotations.description }}{{ . }}
+      {{ end -}}
+      {{- end -}}
+      {{- end }}
+
+  config:
+    templates:
+      - '/etc/alertmanager/config/*.tmpl'
+    route:
+      receiver: telegram
+      routes:
+        - receiver: 'null'
+          matchers:
+            - alertname = "Watchdog"
+        - receiver: 'null'
+          matchers:
+            - alertname = "InfoInhibitor"
+        - receiver: 'null'
+          matchers:
+            - alertname = "KubeSchedulerDown"
+        - receiver: 'null'
+          matchers:
+            - alertname = "KubeControllerManagerDown"
+        - receiver: 'null'
+          matchers:
+            - alertname = "KubeProxyDown"
+        - receiver: 'null'
+          matchers:
+            - namespace = "kube-system"
+        - receiver: telegram-info
+          matchers:
+            - severity = "info"
+          repeat_interval: 23h
+    receivers:
+      - name: 'null'
+      - name: telegram
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram-secret/bot-token
+            chat_id: 123456789 # Replace with your Telegram chat ID
+            parse_mode: HTML
+            send_resolved: true
+            message: '{{ template "homelab.telegram.message" . }}'
+      - name: telegram-info
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram-secret/bot-token
+            chat_id: 123456789 # Replace with your Telegram chat ID
+            parse_mode: HTML
+            send_resolved: false
+            message: '{{ template "homelab.telegram.message" . }}'
+
+  alertmanagerSpec:
+    secrets:
+      - alertmanager-telegram-secret
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: "sata"
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+  additionalDataSources:
+    - name: Tempo
+      type: tempo
+      url: http://tempo.tempo.svc.cluster.local:3200
+      access: proxy
+      isDefault: false
+      jsonData:
+        httpMethod: GET
+        serviceMap:
+          datasourceUid: prometheus
+        nodeGraph:
+          enabled: true

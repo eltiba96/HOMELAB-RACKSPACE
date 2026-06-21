@@ -1,0 +1,82 @@
+global:
+  security:
+    allowInsecureImages: true
+
+image:
+  registry: docker.io
+  repository: bitnamilegacy/keycloak
+  tag: 26.1.1-debian-12-r0
+  pullPolicy: IfNotPresent
+
+auth:
+  adminUser: "admin_keycloak"
+  existingSecret: "keycloak-admin-secret"
+  adminUserKey: "admin-user"
+  adminPasswordKey: "admin-password"
+
+postgresql:
+  enabled: false
+
+externalDatabase:
+  host: "postgres-rw.postgres.svc.cluster.local"
+  port: 5432
+  database: "keycloak"
+  user: "pgadmin"
+  existingSecret: "keycloak-db-creds"
+  existingSecretPasswordKey: "password"
+  existingSecretUserKey: "username"
+
+enableServiceLinks: false
+
+persistence:
+  enabled: true
+  storageClass: "sata"
+  size: 5Gi
+
+readinessProbe:
+  initialDelaySeconds: 60
+  periodSeconds: 10
+livenessProbe:
+  initialDelaySeconds: 90
+  periodSeconds: 20
+
+extraEnvVars:
+  # Tells Keycloak it is behind a proxy (Cloudflare) that handles SSL termination
+  - name: KC_PROXY
+    value: "edge"
+
+  # Defines the official domain name to prevent redirects to internal hostnames or IPs
+  - name: KC_HOSTNAME
+    value: "keycloak.<YOUR-DOMAIN>"
+
+  # Enables internal HTTP listening (required as Cloudflare Tunnel communicates with the Pod via HTTP)
+  - name: KC_HTTP_ENABLED
+    value: "true"
+
+  # FORCES ALL LINKS TO HTTPS: Fixes "Mixed Content" errors by forcing Keycloak to generate only https:// URLs
+  - name: KC_HOSTNAME_URL
+    value: "https://keycloak.<YOUR-DOMAIN>"
+
+  # Specifically forces HTTPS for the Administration Console (Admin UI)
+  - name: KC_HOSTNAME_ADMIN_URL
+    value: "https://keycloak.<YOUR-DOMAIN>"
+
+  # Prevents Keycloak from accepting cookies or sessions over unencrypted protocols
+  - name: KC_HOSTNAME_STRICT_HTTPS
+    value: "true"
+
+  # Enables strict validation: Keycloak will ONLY respond if accessed via the configured KC_HOSTNAME
+  - name: KC_HOSTNAME_STRICT
+    value: "true"
+
+  # Instructs Keycloak to parse X-Forwarded-* headers (Proto, Host, For) sent by the Cloudflare proxy
+  - name: KC_PROXY_HEADERS
+    value: "xforwarded"
+
+service:
+  type: ClusterIP
+  ports:
+    http: 80
+  targetPort:
+    http: 8080
+

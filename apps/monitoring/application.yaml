@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # 1. HELM CHART
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 83.5.0
+      helm:
+        valueFiles:
+          - $values/apps/monitoring/values.yaml
+    # 2. VALUES REPO (named reference 'values')
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      ref: values
+    # 3. MANIFESTS REPO (ExternalSecrets)
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      path: apps/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

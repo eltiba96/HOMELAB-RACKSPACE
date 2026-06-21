@@ -1,0 +1,15 @@
+# apps/cert-manager/values.yaml
+
+# Minimum resources for cert-manager pods (optional but recommended)
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+
+# Useful for detailed logs when debugging Vault integration
+global:
+  logLevel: 2
+
+# Uncomment to have cert-manager automatically clean up old CertificateRequests
+#extraArgs:
+#  - --certificate-history-limit=3

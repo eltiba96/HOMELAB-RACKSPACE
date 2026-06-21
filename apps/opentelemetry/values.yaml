@@ -1,0 +1,73 @@
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+mode: daemonset
+
+clusterRole:
+  create: true
+
+presets:
+  kubernetesAttributes:
+    enabled: true
+  kubeletMetrics:
+    enabled: false
+  kubernetesEvents:
+    enabled: false
+
+config:
+  # CONNECTORS MUST BE INSIDE CONFIG
+  connectors:
+    service_graph: {}
+
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+  processors:
+    batch:
+      timeout: 10s
+    memory_limiter:
+      check_interval: 5s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+
+  exporters:
+    otlp/tempo:
+      endpoint: tempo.tempo.svc.cluster.local:4317
+      tls:
+        insecure: true
+    
+    prometheusremotewrite:
+      endpoint: http://prometheus-operated.monitoring.svc.cluster.local:9090/api/v1/write
+      timeout: 30s
+      tls:
+        insecure: true
+
+    debug:
+      verbosity: basic
+
+  # PIPELINE SERVICE MUST BE INSIDE CONFIG
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        exporters: [otlp/tempo, service_graph, debug] 
+      metrics:
+        receivers: [otlp, service_graph] 
+        exporters: [prometheusremotewrite, debug]   
+
+serviceMonitor:
+  enabled: true
+  metricsEndpoints:
+    - port: metrics
+  extraLabels:
+    release: monitoring
+
+# THIS IS THE KUBERNETES SERVICE (OUTSIDE CONFIG)
+service:
+  enabled: true
+  type: ClusterIP

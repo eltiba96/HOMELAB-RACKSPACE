@@ -1,0 +1,12 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: postgres-daily-backup
+  namespace: postgres
+spec:
+  # Cron format: every night at 02:00 UTC
+  schedule: "0 0 2 * * *"
+  # Sets the backup owner for automatic cleanup
+  backupOwnerReference: self
+  cluster:
+    name: postgres

@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: beyla
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # 1. OFFICIAL HELM CHART
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: beyla
+      targetRevision: 1.16.6
+      helm:
+        valueFiles:
+          - $values/apps/beyla/values.yaml
+    # 2. VALUES REPO
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      ref: values
+    # 3. CUSTOM MANIFESTS REPO
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      path: apps/beyla
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: beyla
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

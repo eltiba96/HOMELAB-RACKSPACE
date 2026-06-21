@@ -1,0 +1,31 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: pvc-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: pvc.rules
+      rules:
+
+        - alert: PVCUsageHigh
+          expr: |
+            (pvc_used_bytes / pvc_size_bytes) * 100 > 80
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "PVC {{ $labels.pvc }} usage above 80%"
+            description: "PVC {{ $labels.pvc }} in namespace {{ $labels.namespace }} is {{ $value | printf \"%.1f\" }}% full."
+
+        - alert: PVCUsageCritical
+          expr: |
+            (pvc_used_bytes / pvc_size_bytes) * 100 > 90
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PVC {{ $labels.pvc }} usage above 90%"
+            description: "PVC {{ $labels.pvc }} in namespace {{ $labels.namespace }} is {{ $value | printf \"%.1f\" }}% full. Immediate action required."

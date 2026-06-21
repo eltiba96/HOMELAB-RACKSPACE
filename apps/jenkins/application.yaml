@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: jenkins
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.jenkins.io
+      chart: jenkins
+      targetRevision: 5.9.18  
+      helm:
+        valueFiles:
+          - $values/apps/jenkins/values.yaml
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/<YOUR-GITHUB-USER>/rackspace-homelab
+      targetRevision: main
+      path: apps/jenkins # To load the ExternalSecret
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: jenkins
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

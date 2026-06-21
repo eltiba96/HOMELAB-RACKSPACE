@@ -1,0 +1,65 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-manual-db-dump
+  namespace: postgres
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: pg-dump
+            # Using the official Postgres 18 image to match the server version
+            image: postgres:18-alpine 
+            env:
+              - name: DB_LIST
+                value: "keycloak n8n grafana" 
+              - name: AWS_ACCESS_KEY_ID
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-backup-credentials
+                    key: ACCESS_KEY_ID
+              - name: AWS_SECRET_ACCESS_KEY
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-backup-credentials
+                    key: ACCESS_SECRET_KEY
+              - name: PGPASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-superuser-secret
+                    key: password
+              - name: PGUSER
+                valueFrom:
+                  secretKeyRef:
+                    name: postgres-superuser-secret
+                    key: username
+            command:
+            - /bin/sh
+            - -c
+            - |
+              # Install only aws-cli — postgresql-client is already included in the image
+              apk add --no-interactive aws-cli
+              
+              ENDPOINT="https://s3.eu-central-003.backblazeb2.com"
+              DATE=$(date +%Y-%m-%d)
+              
+              for DB in $DB_LIST; do
+                echo "--- Backing up $DB (Postgres 18) ---"
+
+                # pg_dump v18 communicates correctly with the Postgres 18 server
+                pg_dump -h postgres-rw -U $PGUSER -Fc --no-owner --no-privileges -f /dev/stdout $DB | \
+                aws s3 cp - s3://postgres-rackspace/logical-dumps/$DB/$DATE-$DB.dump \
+                --endpoint-url $ENDPOINT
+
+                # Check the dump exit code
+                if [ $? -eq 0 ]; then
+                  echo "Success: $DB saved correctly."
+                else
+                  echo "ERROR: pg_dump failed for $DB"
+                fi
+              done
+          restartPolicy: OnFailure
